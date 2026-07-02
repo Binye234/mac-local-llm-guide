@@ -1,0 +1,301 @@
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第5章 Prompt工程 —— 控制大模型行为的“唯一接口”</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 Prompt 是什么（不是“提问”，而是“指令系统”）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">掌握 System Prompt / User Prompt 的区别</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">控制模型输出风格与行为</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">让模型稳定输出 JSON</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解为什么同一个模型“像不同人”</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1. 为什么 Prompt 很重要？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">到目前为止，你已经可以：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">在 Mac 上运行模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">用 API 调用模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">写聊天程序</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">但你会发现一个问题：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">同一个模型，回答风格是不可控的</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">例如：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你好</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">有时：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">正经回答</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">有时很啰嗦</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">有时像客服</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">有时像机器人</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">有时甚至胡说</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">原因是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">你没有“约束模型行为”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2. Prompt 的本质</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Prompt 不是“问题”，而是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>对模型状态空间的约束条件</strong></blockquote>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：Prompt 像你给员工的"工作说明书"——不仅要告诉他要做什么，还要告诉他你是谁、什么风格、输出格式是什么。</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">可以理解为：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+模型 = 一个概率函数
+
+Prompt = 控制概率分布的条件
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">简单理解：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+没有 Prompt → 模型自由发挥
+有 Prompt → 模型按规则输出</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3. Prompt 的三种层级</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">3.1 System Prompt（系统级）</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">最高优先级。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">用于定义：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">角色</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">行为规则</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">输出格式</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">禁止行为</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">例子：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+你是一个严谨的AI助手，只能用中文回答问题。</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">3.2 User Prompt（用户输入）</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">普通问题：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+帮我解释Token</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">3.3 Assistant Prompt（模型历史）</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">用于多轮对话上下文。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">结构：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+System → User → Assistant → User → Assistant</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4. 第一个实验：改变“人格”</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.1 默认模式</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>python
+prompt = "你是谁？"</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">输出可能不稳定。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.2 加 System Prompt</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>python
+import requests
+
+url = "http://localhost:11434/api/generate"
+
+data = {
+    "model": "qwen3:1.7b",
+    "prompt": "你是谁？",
+    "system": "你是一个严谨的AI助手，只用一句话回答问题，不允许多余解释。"
+}
+
+res = requests.post(url, json=data)
+
+print(res.json()["response"])</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.3 观察变化</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你会发现：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">输出更短</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">更稳定</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">更符合规则</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5. Prompt 控制输出格式（关键能力）</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5.1 让模型输出 JSON</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>Prompt：
+
+text
+请只输出JSON，不要解释。
+
+格式如下：
+{
+  "name": "",
+  "age": "",
+  "job": ""
+}</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5.2 Python测试</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>python
+import requests
+
+url = "http://localhost:11434/api/generate"
+
+data = {
+    "model": "qwen3:1.7b",
+    "prompt": "生成一个用户信息",
+    "system": "你只能输出JSON，不能输出任何解释，必须符合标准JSON格式"
+}
+
+res = requests.post(url, json=data)
+
+print(res.json()["response"])</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5.3 常见结果问题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型可能输出：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+这里是JSON：
+{
+...
+}</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">这说明：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">Prompt 约束不够强</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6. Prompt工程的核心技巧</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">技巧1：明确约束</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">❌ 不好：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>帮我写一个用户信息</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">✔ 好：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>只输出JSON，不允许任何解释</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">技巧2：结构化输出</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+必须符合以下格式：
+字段：
+- name
+
+- age
+
+- job</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">技巧3：角色设定</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+你是一个资深安全工程师</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型回答会明显改变。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">技巧4：示例驱动（Few-shot）</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+输入：你好
+输出：Hello
+
+输入：再见
+输出：Goodbye
+
+输入：谢谢
+输出：
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7. Prompt失败的原因（非常重要）</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.1 模型不是规则引擎</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">它是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">概率模型</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">不是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">if-else程序</blockquote>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.2 Prompt冲突</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">例如：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+请详细解释
+
+但只能一句话回答</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型会“折中”。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.3 约束不够强</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型不会严格执行弱规则。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8. Prompt vs 程序逻辑</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">程序</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">Prompt</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">强约束</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">弱约束</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">精确执行</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">概率执行</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">if/else</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">自然语言</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9. 一个完整 Prompt 模板</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+SYSTEM:
+你是一个严格遵守规则的AI，只能输出JSON。
+
+USER:
+请生成用户信息。
+
+FORMAT:
+{
+  "name": "",
+  "age": "",
+  "job": ""
+}
+
+RULES:
+- 不能解释
+
+- 不能多余文本
+
+- 必须合法JSON</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10. 本章实验</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">必须完成：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">实验1：改变人格</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>System Prompt：
+
+text
+你是一个冷静的分析师</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">观察输出变化</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">实验2：JSON输出</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">强制输出 JSON</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">并用 Python 尝试解析</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">实验3：失败案例</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">尝试：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+既要简短，又要详细解释</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">观察模型冲突行为</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10. 进阶 Prompt 技术</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">10.1 Chain-of-Thought（思维链）</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">CoT 让模型在给出最终答案前"一步步思考"，能显著提升复杂推理准确率：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">运行这段代码，你会看到模型在无 CoT 时可能直接跳过步骤给出错误答案，而有 CoT 时会一步步列出计算过程并得出正确答案。</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code># 无 CoT：直接回答
+prompt = "小明有 12 个苹果，给了小红 3 个，又买了 5 个，现在有多少个？"
+
+# 有 CoT：引导模型分步推理
+prompt = """小明有 12 个苹果，给了小红 3 个，又买了 5 个，现在有多少个？
+请一步步推理：
+1. 初始有 12 个苹果
+2. 给了小红 3 个，剩余：
+3. 又买了 5 个，现在共有：
+"""</code></pre>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>原理</strong>：分解推理步骤帮助模型维护中间计算状态，避免"跳跃式的错误推理"。</blockquote>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">10.2 Few-shot vs Zero-shot</h3>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">方法</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">含义</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">示例</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">适用场景</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Zero-shot</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">不给任何示例，直接提问</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">"将这个句子翻译成英文：..."</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">模型已掌握的能力</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Few-shot</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">给 2~5 个示例后再提问</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">"正面→positive，负面→negative，中性→"</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">需要格式控制或新任务</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Many-shot</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">给 10+ 个示例</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">类似 fine-tuning 的上下文学习</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">复杂格式模仿</td></tr></tbody></table>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;"><strong>Few-shot 模板</strong>：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>将以下评论分类为正面/负面/中性：
+
+评论：这个产品太棒了！
+情感：正面
+
+评论：质量很差，不推荐
+情感：负面
+
+评论：一般般吧
+情感：中性
+
+评论：性价比还可以，但送货太慢
+情感：</code></pre>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>关键理解</strong>：Few-shot 不改变模型权重，但通过上下文示例"引导"模型行为——本质上是在利用模型的 in-context learning 能力。</blockquote>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">⚠️ <strong>常见误解</strong>：Prompt 越长越精确。<br>事实：过长的 Prompt 会浪费上下文窗口、稀释关键指令。核心规则是"用最少的话给出最清晰的约束"——冗长的描述反而降低模型注意力。</blockquote>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">10.3 Temperature 与输出多样性</h3>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">Temperature</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">效果</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">适用场景</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">0.0~0.3</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">确定性强，重复性高</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">代码生成、事实问答</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">0.5~0.7</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">平衡</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">通用对话</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">0.8~1.0</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">创造性高，多样性大</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">创意写作、头脑风暴</td></tr></tbody></table>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>response = client.chat.completions.create(
+    model="qwen3:1.7b",
+    messages=[{"role": "user", "content": "写一首关于秋天的诗"}],
+    temperature=0.8  # 创造性调高
+)</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11. 常见问题</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q1：为什么模型不听话？</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">因为：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">Prompt ≠ 代码</blockquote>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q2：为什么JSON经常坏？</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">因为：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型不是结构化生成器</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q3：如何提高稳定性？</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">方法：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">更强约束</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">更清晰格式</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">更少歧义</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12. 本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你现在已经掌握：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Prompt 是控制模型行为的核心接口</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">System Prompt > User Prompt</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">可以改变模型“人格”</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">可以控制输出格式</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">模型是概率系统，不是规则系统</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">下一章预告</h1>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第6章：模型文件与HuggingFace结构</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你将学会：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">模型文件到底长什么样</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">safetensors 是什么</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">GGUF 是什么</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">为什么 Ollama 能跑模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">模型如何被加载到内存</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">这份文档已经可以直接保存并使用。需要我帮你继续撰写下一章关于 模型文件与HuggingFace结构 的具体内容吗？</p>

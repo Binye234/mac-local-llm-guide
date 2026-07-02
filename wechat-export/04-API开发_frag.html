@@ -1,0 +1,258 @@
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第4章 API开发 —— 让你的本地模型变成“可编程服务”</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解什么是 LLM API</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">用 Python 调用本地 Ollama 模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">实现一个最简单的聊天程序</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解“流式输出（streaming）”</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">知道 ChatGPT 类产品的本质结构</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1. 为什么必须学 API？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">到目前为止，你是这样用模型的：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama run qwen3:1.7b</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">这是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">人工交互模式（CLI）</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">但真实世界中：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">ChatGPT</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Claude</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Copilot</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">各类 AI 应用</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">都不是这样用模型的。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">它们是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>通过 API 调用模型</strong></blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2. 什么是 API（用最简单理解）</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">API = 程序调用接口</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：API 就是"一个程序的电话号码"——你按格式发出请求、对方返回结果，不用关心对方内部怎么工作的。</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">可以理解为：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你（程序）<br>  ↓<br>发送请求<br>  ↓<br>模型服务<br>  ↓<br>返回结果</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">在 Ollama 中：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+http://localhost:11434</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">就是你的本地 API 服务。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3. 启动 Ollama API 服务</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">如果你已经运行过：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama serve</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">说明 API 已经在运行。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">默认地址：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+http://localhost:11434</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4. 第一个 API 请求（curl）</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.1 测试接口是否正常</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+curl http://localhost:11434/api/tags</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你会看到模型列表 JSON。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.2 发送对话请求</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+curl http://localhost:11434/api/generate -d '{
+  "model": "qwen3:1.7b",
+  "prompt": "你好"
+}'</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.3 你会看到</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">类似输出：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>json
+{
+  "response": "你好！有什么可以帮你的吗？"
+}</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5. Python 调用 Ollama</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">现在进入真正开发。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5.1 安装依赖</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+pip3 install requests</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5.2 创建文件</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+touch chat.py</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5.3 最简单 Python 调用</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>python
+import requests
+
+url = "http://localhost:11434/api/generate"
+
+data = {
+    "model": "qwen3:1.7b",
+    "prompt": "你好"
+}
+
+res = requests.post(url, json=data)
+
+print(res.json()["response"])</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5.4 运行</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+python3 chat.py
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">输出：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你好！有什么可以帮你的？</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6. 做一个“真正的聊天程序”</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">现在升级。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">6.1 支持多轮输入</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>python
+import requests
+
+url = "http://localhost:11434/api/generate"
+
+while True:
+    user_input = input("你：")
+
+    if user_input == "exit":
+        break
+
+    data = {
+        "model": "qwen3:1.7b",
+        "prompt": user_input
+    }
+
+    res = requests.post(url, json=data)
+    print("AI:", res.json()["response"])</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">6.2 运行效果</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你：你好<br>AI：你好！</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你：你是谁<br>AI：我是一个AI模型</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7. Streaming（流式输出）</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">真实 ChatGPT 是一边生成一边输出的。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.1 开启流式模式</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>python
+import requests
+
+url = "http://localhost:11434/api/generate"
+
+data = {
+    "model": "qwen3:1.7b",
+    "prompt": "写一首诗",
+    "stream": True
+}
+
+res = requests.post(url, json=data, stream=True)
+
+for line in res.iter_lines():
+    if line:
+        print(line.decode("utf-8"))</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.2 你会看到</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">逐步输出 Token：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>风<br>吹<br>过<br>山<br>林</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8. ChatGPT 的本质结构</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你现在已经可以理解：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>前端 UI（ChatGPT界面）<br>        ↓<br>API（HTTP请求）<br>        ↓<br>模型推理服务（Ollama）<br>        ↓<br>LLM（Qwen/Llama）<br>        ↓<br>Token生成</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9. 一个真正“AI应用”的最小结构</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你现在已经拥有：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">模型（Ollama）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">API（HTTP）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">客户端（Python）</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完整结构：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>chat.py<br>   ↓<br>HTTP API<br>   ↓<br>Ollama<br>   ↓<br>LLM</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9. 进阶：错误处理与生产级 API 调用</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">真实环境中，API 调用可能因网络、负载、模型等因素失败。以下是建议的健壮调用模式：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">9.1 重试机制</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">运行这段代码，你会看到模型回答正常输出；如果故意断开网络，它会自动重试 3 次并打印每次的失败信息。</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>import time
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
+
+def chat_with_retry(messages, max_retries=3, delay=1):
+    for attempt in range(max_retries):
+        try:
+            response = client.chat.completions.create(
+                model="qwen3:1.7b",
+                messages=messages
+            )
+            return response.choices[0].message.content
+        except Exception as e:
+            if attempt &lt; max_retries - 1:
+                print(f"第 {attempt + 1} 次失败: {e}，{delay} 秒后重试...")
+                time.sleep(delay)
+                delay *= 2  # 指数退避
+            else:
+                raise e  # 最后一次失败则向上抛出
+
+print(chat_with_retry([{"role": "user", "content": "你好"}]))</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">9.2 异步并发调用</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">当需要同时处理多个请求时，异步比同步快数倍：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>import asyncio
+from openai import AsyncOpenAI
+
+client = AsyncOpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
+
+async def ask(question: str) -&gt; str:
+    response = await client.chat.completions.create(
+        model="qwen3:1.7b",
+        messages=[{"role": "user", "content": question}]
+    )
+    return response.choices[0].message.content
+
+async def main():
+    questions = ["什么是 Transformer？", "Python 的 GIL 是什么？", "解释一下 KV Cache"]
+    tasks = [ask(q) for q in questions]
+    results = await asyncio.gather(*tasks)
+    for q, a in zip(questions, results):
+        print(f"Q: {q}\nA: {a}\n")
+
+asyncio.run(main())</code></pre>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>关键理解</strong>：异步可以并发处理多个请求，显著提升吞吐量，适合需要同时调用模型的场景。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10. 常见问题</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q1：连接失败？</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">检查：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama serve</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">是否运行。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q2：返回为空？</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型是否下载：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama list</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q3：很慢？</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">原因：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">CPU推理</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">模型太大</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">建议：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">👉 用 1B 模型</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11. 本章实验</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">必须完成：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">1. curl请求成功</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+curl http://localhost:11434/api/tags</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">2. Python调用成功</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">输出一句 AI 回复</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">3. 写一个循环聊天程序</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">支持 exit 退出</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4. 开启 streaming</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">看到逐字输出</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12. 本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你现在已经完成：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 API 概念</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">会用 curl 调用模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">会用 Python 调用模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">能写一个简单聊天机器人</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 ChatGPT 的基本架构</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">下一章预告</h1>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第5章：Prompt工程</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你将学会：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">如何控制模型行为</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">System Prompt 的作用</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">如何让模型稳定输出 JSON</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">为什么同一个模型会“性格不同”</li></ul>

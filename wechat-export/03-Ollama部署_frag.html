@@ -1,0 +1,230 @@
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第3章 Ollama部署 —— 运行你的第一个本地大模型</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 Ollama 在整个 LLM 体系中的位置</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">在 Mac 上成功运行第一个模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">学会下载、切换、删除模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解模型文件是如何被加载的</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">知道“聊天”本质上发生了什么</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1. 你现在处在整个系统的哪里？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">在上一章，你搭好了环境。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">现在是关键一步：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>让模型真正“动起来”</strong></blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">整个结构是：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>用户<br>  ↓<br>Ollama（管理器）<br>  ↓<br>llama.cpp（推理引擎）<br>  ↓<br>GGUF模型文件<br>  ↓<br>CPU / GPU计算<br>  ↓<br>输出Token</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">注意：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">Ollama 不是模型<br>Ollama 是“启动模型的人”</blockquote>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：Ollama = 模型管家。你告诉它要哪个模型，它负责下载、启动、管理内存，就像 Docker 管理容器一样。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2. 为什么用 Ollama？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">如果不用 Ollama，你需要：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">下载模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">转换格式（GGUF）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">编译 llama.cpp</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">写推理代码</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">管理 GPU / CPU 调度</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">对新手来说几乎不可用。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Ollama 做了三件事：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">① 一键运行模型</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama run qwen3:1.7b</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">② 自动下载模型</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">不用手动找文件。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">③ 自动管理推理框架</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">底层自动调用 llama.cpp。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3. 安装 Ollama（如果你已经装过可跳过）</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+brew install ollama</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">验证：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama --version</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4. 运行第一个模型</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.1 启动模型</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama run qwen3:1.7b</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">如果第一次运行，会自动下载。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.2 第一次对话</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">输入：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你好</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型输出：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你好！有什么可以帮你的吗？</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.3 再问几个问题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">建议测试：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你是谁？</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你是如何工作的？</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>2+2等于多少？</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5. 发生了什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">当你输入：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你好</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">系统内部发生：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>你好<br>  ↓<br>Tokenizer<br>  ↓<br>Token ID<br>  ↓<br>模型计算<br>  ↓<br>预测下一个Token<br>  ↓<br>再预测<br>  ↓<br>再预测<br>  ↓<br>生成完整句子</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">重点：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">模型不是一次生成一句话<br>而是一个 Token 一个 Token 生成</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6. 查看已下载模型</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama list</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你会看到：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+NAME            SIZE
+qwen3:1.7b      1.4GB</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7. 删除模型（释放空间）</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama rm qwen3:1.7b</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8. 下载其他模型</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">8.1 小模型（推荐）</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama run gemma3:1b</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">8.2 更强模型</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama run llama3</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9. 模型存在哪里？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">查看目录：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ls ~/.ollama</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你会看到：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+models/
+blobs/
+manifests/</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">9.1 blobs</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">存储：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">模型参数数据块</blockquote>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">9.2 manifests</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">存储：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">模型结构描述</blockquote>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">9.3 models</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">逻辑引用</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10. 内存为什么会占用这么多？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型加载过程：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">text<br>磁盘（GGUF）<br>   ↓<br>加载到内存<br>   ↓<br>CPU/GPU计算</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">所以：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">模型大小 ≈ 内存占用</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">例如：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">模型</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">内存</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">1B</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~1-2GB</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">3B</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~3-6GB</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">7B</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~6-12GB</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11. Ollama serve（后台模式）</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">如果你想让模型变成服务：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama serve</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">终止服务：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>温和终止（推荐，允许优雅退出）
+pkill ollama
+或指定 SIGTERM
+killall ollama
+
+如果上述无效，强制杀掉
+pkill -9 ollama</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">然后它会监听：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>text
+http://localhost:11434</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12. HTTP API 测试</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.1 获取模型列表</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+curl http://localhost:11434/api/tags</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.2 发送请求</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+curl http://localhost:11434/api/generate -d '{
+  "model": "qwen3:1.7b",
+  "prompt": "你好"
+}'</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">13. 本章实验</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">必须完成以下 5 项：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">1. 成功运行模型</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama run qwen3:1.7b</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">2. 连续对话</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">至少问 5 个问题</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">3. 查看模型列表</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama list</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4. 删除一个模型</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+ollama rm gemma3:1b
+</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">5. API调用成功</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>curl 返回 JSON</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">13. Modelfile：自定义模型行为</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Ollama 允许通过 <strong>Modelfile</strong> 自定义模型的系统提示词、参数模板等——类似 Dockerfile 的"模型版本控制"。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">创建 Modelfile</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>FROM qwen3:1.7b
+
+# 设置系统级系统提示词
+SYSTEM """你是一个专业的 Python 编程助手，用中文回答。回答需包含代码示例。"""
+
+# 调整推理参数
+PARAMETER temperature 0.3
+PARAMETER top_p 0.9</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">构建并运行自定义模型</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>ollama create my-coder -f ./Modelfile
+ollama run my-coder</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">查看已创建的模型</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>ollama list</code></pre>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>关键理解</strong>：Modelfile 不改变模型权重，只改变模型的"行为配置"。相当于给模型戴上一个"角色面具"。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">⚠️ <strong>常见误解</strong>：模型系列越新越好。<br>事实：新模型（如 Qwen3）在老硬件上可能不如旧模型（如 Llama 3.2）流畅。选择模型时，优先考虑"你的 Mac 能流畅运行的版本"而非盲目追新。</blockquote>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">13.2 主流模型系列对比</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">不同模型系列在设计目标上各有侧重：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">模型系列</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">特点</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">适合场景</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">推荐本地版本</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Qwen（通义千问）</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">中文能力极强，多语言均衡</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">中文对话、代码、通用场景</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Qwen3-1.7B / 4B</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Llama 3</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">英文最强，开源生态最活跃</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">英文任务、微调、研究</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Llama 3.2-1B / 3B</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>DeepSeek</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">数学/推理能力突出，MoE 架构</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">编程、数学推理</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">DeepSeek-R1-1.5B</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Mistral</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">参数效率高，速度快</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">对话、英文任务</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Mistral-7B</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Phi（Microsoft）</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">小模型表现惊人</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">教育、轻量部署</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Phi-3-mini（3.8B）</td></tr></tbody></table>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>选择建议</strong>：中文场景首选 Qwen，编程场景看 DeepSeek，通用英文选 Llama。从 1B~3B 模型开始，确保 Mac 流畅运行。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">14. 常见问题</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q1：下载太慢？</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">原因：模型大 + GitHub/HF网络慢</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">解决：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">多试几次</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">或换模型（1B优先）</li></ul>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q2：ollama command not found</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">解决：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>bash
+eval "$(/opt/homebrew/bin/brew shellenv)"</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">Q3：模型卡住</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">可能原因：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">内存不足</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">模型太大</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">解决：<br>换 1B 模型</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">15. 本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你现在已经完成：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">安装并运行本地大模型</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 Ollama 作用</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">看到模型“真正运行”</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">接触 API</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解模型加载机制</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">下一章预告</h1>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第4章：API开发</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你将学会：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Python 调用 Ollama</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">构建聊天程序</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">实现流式输出</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">做你的第一个 AI 应用</li></ul>

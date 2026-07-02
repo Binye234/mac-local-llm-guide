@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>前言</title>
+</head>
+<body style="font-family:-apple-system, 'PingFang SC','Microsoft YaHei',sans-serif;max-width:680px;margin:0 auto;padding:20px 16px;background:#fff;">
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">前言</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">写给谁？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">本书面向<strong>具备基本编程能力的开发者</strong>，希望系统学习本地大模型的原理、部署和应用。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">如果你符合以下任意一种情况，这本书就是为你准备的：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">你运行过 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">ollama run</code>，但不确定背后发生了什么</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">你想在 Mac 上搭建自己的 AI 应用，但不知道从何下手</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">你听说过 RAG、Agent、Fine-tuning，但缺少系统化的理解</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">你想从"调 API 的用户"变成"理解底层原理的开发者"</li></ul>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">需要什么基础？</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">知识领域</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">要求</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">编程</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">熟悉 Python 基础语法</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">命令行</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">能使用基本的终端命令</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">英语</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">能阅读技术文档的关键词</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">机器学习</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>不需要</strong>——本书从第一性原理讲起</td></tr></tbody></table>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">怎么使用这本书？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;"><strong>建议按章节顺序阅读</strong>。本书的设计是"螺旋上升"的：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. <strong>Ch1~3</strong>：建立基本概念 + 配置环境 + 跑通第一个模型<br>2. <strong>Ch4~7</strong>：深入理解 API、Prompt、模型文件、推理引擎<br>3. <strong>Ch8~11</strong>：加速优化、工程化、系统设计<br>4. <strong>Ch12~14</strong>：RAG、Agent、安全——进阶专题<br>5. <strong>Ch15</strong>：综合项目实践——把所学串联起来</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">每章包含：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">本章目标——读前明确要掌握什么</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">正文——以问题和案例驱动的讲解</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">本章习题——巩固理解（动手题是重点）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">本章总结——回顾核心结论</li></ul>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">为什么选 Mac？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Apple Silicon（M1/M2/M3/M4）的统一内存架构使得<strong>本地运行中小模型（1B~7B）成为标配能力</strong>。这不是技巧，而是趋势：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Mac 用户不需要昂贵的 NVIDIA 显卡</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">统一内存 = CPU 和 GPU 共享 16~128GB 内存</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">llama.cpp + Metal 提供了极佳的推理性能</li></ul>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">本书所有示例均在 Apple Silicon Mac 上测试通过。Intel Mac 用户同样可以跟随，仅编译和部分性能特性有差异。</blockquote>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">配套资源</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">所有代码示例均可在本书的 GitHub 仓库中找到</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">实验环节需要安装 Ollama（Ch2 有详细步骤）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">建议准备一个 16GB+ 内存的 Mac</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">现在，让我们开始吧。</p>
+</body>
+</html>

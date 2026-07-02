@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第7章 llama.cpp 与推理原理 —— 本地大模型的"执行引擎"</title>
+</head>
+<body style="font-family:-apple-system, 'PingFang SC','Microsoft YaHei',sans-serif;max-width:680px;margin:0 auto;padding:20px 16px;background:#fff;">
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第7章 llama.cpp 与推理原理 —— 本地大模型的"执行引擎"</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 llama.cpp 在整个推理链路中的位置</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">在 Mac 上编译并运行 llama.cpp</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 Transformer 推理的真实执行过程</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">掌握 KV Cache 的本质与性能意义</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 Attention 在推理阶段的计算方式</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解量化（Quantization）如何让模型在本地运行</li></ul>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1. 为什么需要 llama.cpp？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">到目前为止，你已经可以：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">用 Ollama 跑模型</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">用 API 调用模型</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">用 Prompt 控制输出</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">但你还缺一个关键认知：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你"在使用模型"，但没有接触"模型是如何执行的"</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">推理系统分层</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>应用层（Chat / API）
+↓
+推理框架（Ollama / vLLM）
+↓
+执行引擎（llama.cpp / CUDA kernel）
+↓
+矩阵计算（GEMM / Attention）
+↓
+CPU / GPU</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">llama.cpp 的位置</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">llama.cpp 是：最接近 Transformer "原始执行过程"的工程实现</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">特点：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">不依赖 PyTorch</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">直接操作 tensor 内存</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">手写 Attention / FFN / Sampling</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">支持 CPU + Metal（Mac GPU）</li></ul>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2. 第一性原理：推理到底在做什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">核心只有一句话：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">根据历史 token，预测下一个 token</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：推理 = 接龙游戏。模型每次只看前面所有词，猜下一个词是什么，然后把猜到的词加到历史里继续猜——直到猜出你想要的长度。</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">数学形式：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>P(x_t | x_1, x_2, ..., x_{t-1})</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">推理循环本质</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>输入 tokens
+↓
+Transformer forward
+↓
+logits（词表概率）
+↓
+sampling（top-k / top-p / temperature）
+↓
+生成 token
+↓
+追加输入
+↓
+循环</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">关键理解</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">推理不是一次计算，而是"循环计算过程"</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3. llama.cpp 架构</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">整体流程</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>GGUF 模型文件
+↓
+Tokenizer
+↓
+Embedding
+↓
+Transformer Blocks × N
+↓
+Attention + FFN
+↓
+LM Head
+↓
+Logits</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">各模块本质</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">模块</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">本质</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Embedding</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">查表</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Attention</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">信息加权</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">FFN</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">非线性变换</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">LM</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Head 映射词表</td></tr></tbody></table>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4. Mac 安装 llama.cpp（实战）</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.1 安装依赖</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>brew install cmake git</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.2 下载源码</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>git clone https://github.com/ggerganov/llama.cpp
+cd llama.cpp</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.3 编译（启用 Metal）</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>cmake -B build -DGGML_METAL=ON
+cmake --build build -j</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">4.4 验证</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>./build/bin/llama-cli --help</code></pre>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5. 下载 GGUF 模型</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">GGUF 是什么？</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">GGUF = llama.cpp 专用模型格式</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">包含：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">权重</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">tokenizer</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">量化信息</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">网络结构</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">下载示例</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>huggingface-cli download \
+  TheBloke/Mistral-7B-Instruct-v0.2-GGUF \
+  mistral-7b-instruct-v0.2.Q4_K_M.gguf \
+  --local-dir ./models</code></pre>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6. 第一个推理实验</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">运行模型</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>./build/bin/llama-cli \
+  -m ./models/mistral-7b-instruct-v0.2.Q4_K_M.gguf \
+  -p "Explain KV cache in simple terms" \
+  -n 200</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你会看到</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">tokens/s</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">prompt eval time</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">decode speed</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">关键现象</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">prompt 慢，decode 快</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">原因：KV Cache</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7. Attention 的本质</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">数学公式</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">![](<images/img_1c181e00.png>)</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">第一性原理解释</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">每个 token 在问：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">"历史 token 中谁最重要？"</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">计算流程</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>embedding
+  ↓
+Q K V projection
+  ↓
+Q × K^T
+  ↓
+softmax
+  ↓
+加权 V</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">本质</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Attention = 信息筛选机制</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8. KV Cache（核心🔥）</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">8.1 没有 KV Cache</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">每生成一个 token：<br>重新计算所有历史 attention<br>O(n²)</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">8.2 有 KV Cache</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">缓存：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Key</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Value</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">每次只计算：新 token 的 Q</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">复杂度变化 ：O(n²) → O(n)</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">直觉理解</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">KV Cache = 记住历史计算结果，避免重复计算</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">在 llama.cpp 中，分为两阶段：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">prompt eval（构建 KV）</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">decode（复用 KV）</li></ul>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9. Token 生成机制</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">流程</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>logits
+  ↓
+softmax
+  ↓
+sampling
+  ↓
+token 输出</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">sampling 方法</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">方法</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">特点</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">greedy</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">最确定</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">top-k</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">限制候选</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">top-p</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">概率截断</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">temperature</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">控制随机性</td></tr></tbody></table>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">实验</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>./llama-cli \
+  -m model.gguf \
+  -p "Write a joke" \
+  -n 100 \
+  --temp 0.7 \
+  --top-p 0.9</code></pre>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10. 量化（Quantization）</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">第一性原理</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型权重：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>FP32 / FP16 matrix
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">问题</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">太大 → 无法本地运行</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">解决方案</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>32-bit → 4-bit / 5-bit</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">常见量化</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">类型</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">精度</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">速度</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">内存</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">FP16</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">高</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">慢</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">大</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q8_0</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">高</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">中</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">中</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q4_K_M</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">平衡</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">快</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">小</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q3_K_S</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">低</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">很快</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">很小</td></tr></tbody></table>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">本质</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">用低精度近似权重分布</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">11. 量化实验</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">对比</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>./llama-cli -m model.Q4_K_M.gguf -p "Hello"
+./llama-cli -m model.Q8_0.gguf   -p "Hello"</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">观察</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Q4 更快</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Q8 更稳定</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Q4 更容易发散</li></ul>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12. KV Cache 可视化</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">开启 verbose</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+./llama-cli \
+  -m model.gguf \
+  -p "Hello world" \
+  -n 50 \
+  --verbose</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你会看到</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">prompt eval time</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">token eval time</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">KV cache size</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">结论</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">prompt 越长 → KV cache 越大</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">decode 阶段几乎线性稳定</li></ul>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12. 推理中的关键组件：RoPE 与 RMSNorm</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.1 RoPE（旋转位置编码）</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">位置编码让模型知道 token 在序列中的位置顺序。RoPE 是目前 LLM 最主流的位置编码方案：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;"><strong>设计思想</strong>：在 Attention 计算中，通过旋转矩阵对 query 和 key 施加"位置依赖的旋转"</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;"><strong>优势</strong>：支持相对位置编码（模型能感知 token 间的距离），天然支持外推（可处理比训练时更长的序列）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;"><strong>代码层面</strong>：llama.cpp 在 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">llama_rope()</code> 函数中实现，每个 token 的旋转角度取决于其位置索引</li></ul>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>// 伪代码示意
+float theta = pow(10000.0, -2.0 * i / d);
+float cos = cos(position * theta);
+float sin = sin(position * theta);
+q[i] = q[i] * cos + q[d/2 + i] * sin;</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.2 RMSNorm（均方根归一化）</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">现代 LLM 几乎全部使用 RMSNorm 替代 LayerNorm：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>LayerNorm:  x = (x - mean) / sqrt(var + eps) * gamma + beta
+RMSNorm:    x = x / sqrt(mean(x^2) + eps) * gamma</code></pre>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">省去了计算均值的步骤，速度更快</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">在 Transformer 中，每个 Attention 层和 FFN 层之后都会接一个 RMSNorm</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">llama.cpp 的 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">llm_normalize()</code> 函数实现此操作</li></ul>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.3 量化级别选择指南</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">选择不同的量化级别 = 在"模型质量"和"推理速度/内存"之间做权衡：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">量化格式</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">每参数位数</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">7B 模型内存</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">质量损失</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">推荐场景</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q8_0</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">8 bit</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~7 GB</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">几乎无损</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">高质量推理（M 系列芯片首选）</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q6_K</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">6 bit</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~5.5 GB</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">极少</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">平衡质量和资源</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q5_K_M</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">5 bit</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~4.5 GB</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">轻微</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">通用推荐（性价比最高）</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q4_K_M</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">4 bit</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~3.8 GB</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">可感知</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">内存紧张的首选</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q3_K_M</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">3 bit</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~3 GB</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">明显</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">极端内存受限</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Q2_K</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2 bit</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~2.2 GB</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">显著</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">仅用于探索性测试</td></tr></tbody></table>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>实用建议</strong>：在 Mac 16GB 内存上，推荐使用 Q4_K_M 或 Q5_K_M，能在质量和速度间取得最佳平衡。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">13. 本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你已经掌握：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">llama.cpp = 本地推理引擎</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">推理 = token 循环生成</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Attention = 信息加权机制</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">KV Cache = 推理加速核心</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Quantization = 模型压缩技术</li></ul>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">下一章预告</h1>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第8章：Transformer 推理加速机制</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你将学习：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">FlashAttention</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Speculative Decoding</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Batch 推理</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">GPU kernel 优化思想</li></ul>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">KV Cache 工程优化</li></ul>
+</body>
+</html>

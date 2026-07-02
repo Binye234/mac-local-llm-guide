@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第1章 LLM基础 —— 从第一性原理理解大模型</title>
+</head>
+<body style="font-family:-apple-system, 'PingFang SC','Microsoft YaHei',sans-serif;max-width:680px;margin:0 auto;padding:20px 16px;background:#fff;">
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第1章 LLM基础 —— 从第一性原理理解大模型</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">学完本章后，你应该能够回答下面几个问题：<br>- 什么是大语言模型（LLM）？<br>- 为什么它能够"聊天"？<br>- Token 是什么？<br>- Parameter（参数）是什么？<br>- 什么是推理（Inference）？<br>- 为什么模型越大，占用内存越多？<br>- 为什么 Ollama 可以运行模型？</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1. 为什么先学习基础？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">很多人学习大模型时，第一步就是安装 Ollama：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">bash<br>brew install ollama<br>ollama run qwen3:1.7b</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型开始聊天。但几乎所有初学者都会遇到一个问题：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>我知道怎么运行，但是不知道为什么能运行。</strong></blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">如果以后需要微调模型、部署模型、调整推理参数、使用 GPU 或解决报错，几乎都会遇到困难。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">所以，我们先不安装任何软件，<strong>先理解整个系统</strong>。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2. 什么是 LLM？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">LLM 全称 <strong>Large Language Model</strong>（大型语言模型）。</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：LLM 就像一个"读过几乎整个互联网的聊天伙伴"——它根据你给的上文，预测最合理的下文，本质上是一个超强版的手机输入法预测。</blockquote>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">模型（Model）≠ 程序（Program）</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">很多初学者误以为"模型 = 软件"，这是错误的。**模型本质是一份保存了大量数学参数的数据文件。</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">⚠️ <strong>常见误解</strong>：参数越多模型越聪明。<br>事实：参数数量只是模型能力的维度之一。训练数据的质量、对齐水平和量化方式同样重要——一个 7B 的好模型可能比 70B 的差模型更实用。**</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">例如：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;"><code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">Qwen3-1.7B</code> ≈ 17亿个参数</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">参数本质就是数字，如 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">0.18432</code>、<code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">-0.82913</code>、<code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">1.28394</code>……</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">几十亿个数字组成一个巨大的矩阵</li></ul>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>模型不是程序，而是一份数据。</strong></blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3. 参数（Parameter）是什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">忘掉 AI，先看一个简单的函数：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">y = ax + b</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">其中 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">a</code> 和 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">b</code> 就是<strong>参数</strong>。</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">训练模型，本质就是不断调整这些参数，直到模型回答越来越准确：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">参数 → 0.12 → 0.95 → -1.82 → ……</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>训练模型 = 寻找最合适的一组参数。</strong></blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4. 为什么叫 1B、7B、70B？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;"><code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">B</code> = Billion（十亿）：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">标注</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">含义</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">1B</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">≈ 10亿参数</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">7B</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">≈ 70亿参数</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">70B</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">≈ 700亿参数</td></tr></tbody></table>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">参数越多 → 表达更复杂知识、理解更长上下文、推理能力更强</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">代价 → 更慢、更占内存、更耗电</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">对于学习来说，<strong>1B～3B 已足够</strong>。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5. Token 是什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型根本看不懂文字。它看到的是数字（Token ID）：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">"你好" → Tokenizer → [151644, 77091] → 模型</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">模型处理的是<strong>数字</strong>，不是文字。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6. Tokenizer 做了什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Tokenizer 是文字 ↔ 数字的翻译官：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">用户输入："今天下雨了吗？"<br>         ↓ Tokenizer<br>        [1283, 5521, 9182, ...]<br>         ↓ 模型计算<br>        [1134, 9918, 2]<br>         ↓ Tokenizer<br>输出："今天下雨了。"</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7. 推理（Inference）是什么？</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">阶段</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">行为</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>训练（Training）</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">修改参数</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>推理（Inference）</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">不修改参数，只根据输入计算结果</td></tr></tbody></table>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">每天使用 ChatGPT 其实一直是在<strong>推理</strong>，不是训练。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8. 一次聊天发生了什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">用户输入<br>  → Tokenizer<br>  → Token ID<br>  → 模型计算（预测下一个 Token）<br>  → 再次预测 → 再次预测 → ……<br>  → Tokenizer<br>  → 文字输出</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型不是一次生成整句话，而是<strong>逐 Token 生成</strong>：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你 → 好 → ， → 请 → 问 → ……</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">循环直到结束符。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9. 为什么模型可以"聊天"？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">严格来说，模型不会聊天。它只做一件事：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>预测下一个 Token。</strong></blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">"北京是中国的" → 大概率预测 → "首都" → 再预测 → "。"</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">聊天 = 不断预测下一个 Token 直到句子结束。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10. 为什么模型越来越慢？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">参数越多，每预测一个 Token 需要计算的矩阵越大：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">1B → 约 2GB+（视量化方式）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">7B → 约 4～6 GB（INT4 量化）～ 14GB（FP16）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">70B → 数十 GB</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">参数越多 → 每次计算量越大 → 速度越慢。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11. 模型为什么需要推理框架？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">模型只是数据，不会自己运行，需要推理框架加载：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">GGUF → llama.cpp → CPU/GPU → 输出<br>       或<br>GGUF → Ollama → llama.cpp → 输出</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>真正运行的是推理框架，不是模型文件本身。</strong></blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12. 本章知识图谱</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">用户输入<br>  → Tokenizer<br>  → Token<br>  → 模型参数（矩阵运算）<br>  → 预测下一个 Token<br>  → Tokenizer<br>  → 输出文字</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">以后学习 LoRA、RAG、Agent 都建立在这个流程之上。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章实验</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;"><strong>实验一：</strong> 回答下面问题，写入 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">day01.md</code>（300～500字）：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 模型是什么？<br>2. Token 是什么？<br>3. 为什么模型看不懂文字？<br>4. 推理（Inference）是什么？<br>5. 为什么模型参数越大越占内存？</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">验证标准</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">能不看书、给别人讲明白以下概念，说明第一章完成：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Token</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Parameter</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Inference</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Tokenizer</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1.5 LLM 发展简史</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">了解 LLM 的演进脉络，能帮助你理解当前各模型的定位：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">时期</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">代表模型</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">意义</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2017</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Transformer（Google）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">提出 Attention Is All You Need，奠定基础架构</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2018</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">GPT-1 / BERT</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">证明预训练 + 微调范式的有效性</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2019</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">GPT-2</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">展示 Scaling Law 的潜力（15亿参数）</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2020</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">GPT-3（175B）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">In-context learning（少样本学习）能力被发现</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2021</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Codex / Dall-E</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">从文本扩展到代码和图像生成</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2022</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">ChatGPT / LLaMA</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">对齐技术（RLHF）使模型真正可用；开源权重 LLM 兴起</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2023</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">GPT-4 / Qwen / DeepSeek</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">多模态、长上下文、开源生态爆发</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">2024-25</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Llama 3 / Qwen 2.5 / DeepSeek-V2/V3</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">MoE 架构普及，推理成本大幅下降</td></tr></tbody></table>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">关键趋势：<strong>开源模型与闭源模型的差距在缩小</strong>，本地部署成为可行方案。</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1.6 训练 vs 推理：两个截然不同的阶段</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">初学者最常混淆的概念之一，是"训练"和"推理"的区别：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">维度</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">训练（Training）</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">推理（Inference）</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">目标</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">让模型学习数据中的规律</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">用学到的规律生成答案</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">计算量</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">极大（GPU 集群训练数天到数月）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">相对小（单卡或 CPU 即可运行）</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">内存需求</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">极高（需要存储梯度 + 优化器状态）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">较低（仅需加载权重 + KV Cache）</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">是否可逆</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">不可逆（模型权重被永久改变）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">可逆（模型权重不发生任何变化）</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">使用场景</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Google / OpenAI / Meta 等大公司</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">所有终端用户</td></tr></tbody></table>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>理解关键</strong>：你下载的模型文件（GGUF / safetensors）是训练阶段的"产物"。你的 Mac 只负责推理阶段。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章习题</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">一、选择题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. Token 是什么？<br>   A. 一个完整的英文单词<br>   B. 模型处理文本的最小单位<br>   C. 模型的参数<br>   D. 一种激活函数</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">2. 一个 7B 参数模型在 FP16（2 bytes/参数）下，需要多少内存？<br>   A. 7 GB<br>   B. 14 GB<br>   C. 3.5 GB<br>   D. 28 GB</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">3. 以下哪个是推理（Inference）与训练（Training）的关键区别？<br>   A. 推理需要反向传播<br>   B. 训练需要反向传播，推理不需要<br>   C. 推理比训练需要更多内存<br>   D. 训练和推理没有区别</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">二、填空题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 模型将文本转换为<strong>_</strong>_后才能进行计算。这个过程由<strong>_</strong>_完成。<br>2. 大模型的"参数"本质上是神经网络中<strong>_</strong>_和<strong>_</strong>_的统称。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">三、动手题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 打开 Ollama，运行 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">ollama run qwen3:1.7b</code>，输入一句中文，观察模型输出。然后尝试用 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">ollama run llama3.2:1b</code> 问同样的问题，记录两个回答的差异。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">四、挑战题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 你的 Mac 有 16GB 内存。理论上最多能运行多少参数的 FP16 模型？如果使用 4-bit 量化呢？写出计算过程。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">本章未安装任何软件，但建立了最重要的认知地图：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">文字 → Tokenizer → Token → 模型 → 预测Token → 文字</p>
+</body>
+</html>

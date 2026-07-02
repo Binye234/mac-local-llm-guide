@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>最终章：项目实验 —— 从0构建一个完整本地LLM系统（Mac可运行）</title>
+</head>
+<body style="font-family:-apple-system, 'PingFang SC','Microsoft YaHei',sans-serif;max-width:680px;margin:0 auto;padding:20px 16px;background:#fff;">
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">最终章：项目实验 —— 从0构建一个完整本地LLM系统（Mac可运行）</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">从零搭建一个完整本地 LLM 应用系统</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">集成：llama.cpp + RAG + Agent + API服务</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">实现一个可交互的“智能问答系统”</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 LLM 工程化系统的最小闭环结构</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">具备独立扩展为生产系统的基础能力</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">1. 项目总览：我们要做什么？</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1.1 系统目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">构建一个本地 AI 系统：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+用户输入
+↓
+API服务（FastAPI）
+↓
+Router（任务判断）
+↓
+RAG检索（可选）
+
+&gt; 💡 **一句话理解**：FastAPI 是这个系统的"前台接待员"——用户的所有请求都由它接收，再转发给内部各个团队（Router / RAG / LLM）处理。
+↓
+LLM推理（llama.cpp / Ollama）
+↓
+Agent工具调用（可选）
+↓
+返回结果
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1.2 系统能力</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">最终系统支持：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 本地 LLM 对话</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ RAG 知识库问答</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 工具调用（Calculator / Weather / Search）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 多模型路由</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 可扩展 API 服务</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">2. 技术栈选择（Mac友好）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2.1 核心组件</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">模块</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">技术</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">LLM推理</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Ollama / llama.cpp</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">API服务</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">FastAPI</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">向量数据库</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">FAISS</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Embedding</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">sentence-transformers</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Agent</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Python loop</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">3. Step 1：启动本地LLM</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.1 使用 Ollama（推荐）</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>ollama run mistral</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.2 API模式</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>curl http://localhost:11434/api/generate \
+  -d '{
+    "model": "mistral",
+    "prompt": "你好，解释什么是KV Cache"
+  }'</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">4. Step 2：构建RAG系统</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.1 安装依赖</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>pip install faiss-cpu sentence-transformers fastapi uvicorn numpy</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.2 构建知识库</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">运行这段代码，你会看到本地文档被转化为向量索引（FAISS），之后输入一个问题时，系统会检索出最相关的文档片段并交给 LLM 生成回答。</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>from sentence_transformers import SentenceTransformer
+import faiss
+import numpy as np
+
+model = SentenceTransformer('all-MiniLM-L6-v2')
+
+docs = [
+    "llama.cpp 是高效本地推理引擎",
+    "KV Cache 用于加速 transformer 推理",
+    "RAG 是检索增强生成方法",
+    "Agent 可以调用外部工具"
+]
+
+embeddings = model.encode(docs)
+
+index = faiss.IndexFlatL2(384)
+index.add(np.array(embeddings))</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.3 检索函数</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>def retrieve(query, k=2):
+    q_emb = model.encode([query])
+    D, I = index.search(np.array(q_emb), k)
+    return [docs[i] for i in I[0]]</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">5. Step 3：Agent工具系统</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.1 工具定义</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>def calculator(expr):
+    return eval(expr)
+
+def weather(city):
+    return "Singapore: 28°C, Rainy"</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.2 Agent循环</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>def agent(query):
+    if "天气" in query:
+        return weather("Singapore")
+
+    if "计算" in query:
+        return str(calculator("2+3*5"))
+
+    return "无法处理"</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">6. Step 4：LLM调用封装</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.1 调用 Ollama</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>import requests
+
+def call_llm(prompt):
+    res = requests.post(
+        "http://localhost:11434/api/generate",
+        json={
+            "model": "mistral",
+            "prompt": prompt
+        }
+    )
+    return res.json()["response"]</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">7. Step 5：整合 RAG + Agent + LLM</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.1 核心逻辑</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>def system(query):
+
+    # 1. RAG检索
+    context = retrieve(query)
+
+    # 2. Agent工具判断
+    tool_result = agent(query)
+
+    # 3. 拼接prompt
+    prompt = f"""
+你是一个AI助手。
+
+知识上下文：
+{context}
+
+工具结果：
+{tool_result}
+
+用户问题：
+{query}
+"""
+
+    # 4. LLM生成
+    return call_llm(prompt)</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">8. Step 6：API服务（FastAPI）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.1 服务代码</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/chat")
+def chat(q: str):
+    return {
+        "result": system(q)
+    }</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.2 启动服务</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>uvicorn app:app --reload</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.3 测试</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>http://localhost:8000/chat?q=什么是KV Cache</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">9. 系统运行流程（完整链路）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.1 总流程</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>User Query
+   ↓
+FastAPI
+   ↓
+RAG Retrieval
+   ↓
+Agent Tool Execution
+   ↓
+Prompt Assembly
+   ↓
+Ollama / LLM
+   ↓
+Response</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">10. 系统本质（第一性原理）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.1 抽象模型</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">整个系统本质：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+LLM（生成）
+
+* Vector DB（记忆）
+* Tools（执行）
+* Router（决策）
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.2 本质结论</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">LLM应用 = “概率模型 + 外部系统编排”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">11. 可以继续扩展的方向（进阶）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11.1 工程升级</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">vLLM替换Ollama</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Redis缓存</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">async并发</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">streaming response</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11.2 架构升级</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">多模型路由</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">multi-agent系统</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">planner-executor架构</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11.3 安全升级</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">prompt injection防护</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">tool sandbox</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">output filter</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">12. 最终总结（全书核心）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7. 项目扩展：Docker 部署</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">将项目容器化，便于移植和部署：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.1 Dockerfile</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>FROM python:3.11-slim
+
+WORKDIR /app
+
+# 安装系统依赖
+RUN apt-get update &amp;&amp; apt-get install -y curl &amp;&amp; rm -rf /var/lib/apt/lists/*
+
+# 安装 Ollama
+RUN curl -fsSL https://ollama.com/install.sh | sh
+
+# 安装 Python 依赖
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 复制项目代码
+COPY . .
+
+# 启动脚本
+COPY entrypoint.sh .
+RUN chmod +x entrypoint.sh
+
+EXPOSE 8000
+CMD ["./entrypoint.sh"]</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.2 docker-compose.yml</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>version: "3.8"
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    depends_on:
+      - ollama
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+
+volumes:
+  ollama_data:</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">7.3 entrypoint.sh</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>#!/bin/bash
+# 等待 Ollama 启动
+ollama serve &amp;
+sleep 3
+# 拉取模型（如果不存在）
+ollama pull qwen3:1.7b
+# 启动应用
+uvicorn main:app --host 0.0.0.0 --port 8000</code></pre>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8. 测试策略</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">LLM 应用的测试比传统软件更具挑战性：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">8.1 测试类型</h3>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">测试类型</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">目标</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">方法</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">单元测试</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">验证工具函数逻辑</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">pytest</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">集成测试</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">验证 API 路由正常工作</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">httpx + pytest</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">端到端测试</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">验证完整问答流程</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">脚本模拟用户输入</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">回归测试</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">确保修改不破坏已有功能</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">预定义问题集</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">安全测试</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">检测 Prompt Injection</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">红队提示词集</td></tr></tbody></table>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">8.2 示例：API 集成测试</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>from httpx import AsyncClient, ASGITransport
+import pytest
+from main import app
+
+@pytest.mark.asyncio
+async def test_chat_endpoint():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post("/chat", json={
+            "message": "你好",
+            "stream": False
+        })
+        assert response.status_code == 200
+        assert "response" in response.json()
+        assert len(response.json()["response"]) &gt; 0</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">8.3 Prompt 回归测试</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>test_cases = [
+    {"prompt": "1+1=?", "expected_contains": "2", "max_tokens": 50},
+    {"prompt": "中国的首都是？", "expected_contains": "北京", "max_tokens": 50},
+    {"prompt": "Python 的 print 函数用法", "expected_contains": "print(", "max_tokens": 100},
+]
+
+def run_regression(model):
+    passed = 0
+    for case in test_cases:
+        response = model.chat(case["prompt"])
+        if case["expected_contains"] in response:
+            passed += 1
+        else:
+            print(f"FAIL: {case['prompt']}")
+    print(f"Passed {passed}/{len(test_cases)}")</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12.1 第一性原理总图</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+Transformer = 概率生成器
+KV Cache = 记忆优化
+Quantization = 压缩优化
+FlashAttention = IO优化
+RAG = 外部记忆
+Agent = 执行能力
+vLLM/Ollama = 工程调度
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12.2 一句话理解LLM系统</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">LLM系统 = 一个“可扩展的概率计算 + 记忆 + 工具执行的工程体系”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12.3 你已经完成的能力跃迁</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你已经从：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">❌ 使用者（prompt user）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 变成工程理解者</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 能构建系统</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 能解释底层机制</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">✔ 能做架构设计</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">🎉 课程结束</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">如果你下一步想继续深入，可以进入：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">CUDA / GPU kernel优化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">FlashAttention源码级实现</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">vLLM源码解析</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Transformer训练机制</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">或 LLM安全攻防实战</li></ul>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code></code></pre>
+</body>
+</html>

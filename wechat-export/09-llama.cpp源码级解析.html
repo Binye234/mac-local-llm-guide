@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第9章 llama.cpp源码级解析 —— 从“能跑模型”到“看懂推理引擎”</title>
+</head>
+<body style="font-family:-apple-system, 'PingFang SC','Microsoft YaHei',sans-serif;max-width:680px;margin:0 auto;padding:20px 16px;background:#fff;">
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第9章 llama.cpp源码级解析 —— 从“能跑模型”到“看懂推理引擎”</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 llama.cpp 的完整推理调用链</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">看懂 main 推理循环（decode loop）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 token 生成的工程实现细节</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 KV Cache 在代码中的真实结构</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 sampler（采样器）如何影响输出</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">建立“模型推理 = 程序状态机”的认知</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">1. 为什么要看源码？</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">到目前为止你已经知道：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Transformer 原理</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">KV Cache</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Attention</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">量化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">FlashAttention / Speculative decoding</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">但仍然缺一个关键能力：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">把“理论结构”映射到“真实代码执行路径”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">第一性原理视角</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">llama.cpp 本质是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">一个“逐 token 状态机”</blockquote>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：llama.cpp 像"流水线工人"——每来一个 token，就把它放进 Transformer 生产线走一圈，产出下一个 token，然后重复。</blockquote>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+state(t) → model → state(t+1)
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">2. llama.cpp 整体架构</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">核心文件结构（简化）</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+llama.cpp
+├── main.cpp              # CLI入口
+├── llama.cpp             # 核心推理逻辑
+├── llama-context.h/cpp   # 上下文管理
+├── llama-model.h/cpp     # 模型加载
+├── llama-kv-cache        # KV缓存
+├── llama-sampling        # 采样器
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">执行链路</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+main()
+↓
+load model
+↓
+build context
+↓
+tokenize prompt
+↓
+llama_decode loop
+↓
+sampling
+↓
+print token
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">3. main.cpp：入口逻辑</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.1 核心职责</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">main.cpp 做三件事：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 解析参数<br>2. 初始化模型<br>3. 启动推理循环</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.2 简化逻辑</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+int main()
+{
+load_model();
+init_context();
+tokenize_input();
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">while (not finished) {<br>    llama_decode();<br>    sample_next_token();<br>}</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+}
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">4. 推理核心：decode loop</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.1 最关键结构</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+for each token:
+forward()
+sample()
+append()
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.2 真正执行流程</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+prompt tokens
+↓
+llama_decode()
+↓
+transformer_forward()
+↓
+logits
+↓
+llama_sample()
+↓
+next token
+↓
+append to context
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.3 第一性原理</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">decode loop = 状态转移函数</blockquote>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+S(t+1) = F(S(t))
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">5. KV Cache 在源码中的结构</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.1 KV Cache 是什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">在代码中：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">每一层 transformer 都有自己的 KV buffer</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.2 结构（简化）</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+layer 0:
+K: [seq_len, dim]
+V: [seq_len, dim]
+
+layer 1:
+K: ...
+V: ...
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.3 为什么要分层？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">因为：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">每一层 attention 是独立计算的</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.4 推理时行为</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+新 token →
+只追加 K/V
+不重算历史
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.5 性能意义</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">操作</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">成本</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">重算 attention</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">O(n²)</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">KV cache</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">O(n)</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">6. llama_decode() 核心逻辑</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.1 伪代码</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+llama_decode(context, token):
+build_qkv(token)
+for each layer:
+attention_with_kv_cache()
+feed_forward()
+return logits
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.2 关键点</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">✔ forward 不再是全序列</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">而是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">“只处理新增 token”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.3 这是性能核心</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">没有 KV cache：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+每一步重新算全序列
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">有 KV cache：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+只算新 token
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">7. Sampling（采样器）源码逻辑</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.1 logits 处理流程</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+logits
+↓
+apply repetition penalty
+↓
+top-k filtering
+↓
+top-p filtering
+↓
+temperature scaling
+↓
+sample
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.2 greedy sampling</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+argmax(logits)
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.3 top-p sampling</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+累计概率 ≥ p 的 token 集合
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.4 本质</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">sampling = 概率分布裁剪器</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">8. Transformer forward 在代码中的映射</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.1 Attention</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+Q = XWq
+K = XWk
+V = XWv
+
+Attention = softmax(QK^T)V
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.2 FFN</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+SwiGLU / GELU MLP
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.3 layer stack</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+for layer in layers:
+attention()
+mlp()
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">9. GGUF 模型加载流程</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.1 加载步骤</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+open file
+read header
+read tensor metadata
+map weights to memory
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.2 本质</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">GGUF =</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">“带结构信息的权重二进制”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.3 为什么快？</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">mmap 读取</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">lazy load</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">不反序列化整个模型</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">10. 推理系统状态机模型（关键认知）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.1 llama.cpp 本质</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+state = context (tokens + KV cache)
+
+loop:
+state → model → state'
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.2 与传统程序区别</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">系统</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">行为</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">if-else</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">确定性</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">LLM推理</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">概率状态机</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">11. 性能瓶颈在哪里？</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11.1 三大瓶颈</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">1. Attention</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">O(n²)</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">2. Memory bandwidth</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">KV cache 访问</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">3. Sampling</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">CPU 小瓶颈</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">12. 本章实验（强烈建议）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验1：观察 decode speed</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+长 prompt vs 短 prompt
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">结论：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">prompt 影响 KV 构建</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">decode 基本恒定</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验2：不同模型结构</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+7B vs 13B vs 1.7B
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">观察：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">layer 数影响 latency</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验3：关闭/开启 KV cache（概念验证）</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">理解：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">为什么 KV cache 是必须的</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">14. 实用调试技巧</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">14.1 开启详细日志</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code># 查看 llama.cpp 推理的完整执行流程
+./main -m model.gguf -p "你好" --log-disable false -lv 1
+
+# 或设置环境变量
+LLAMA_LOG_LEVEL=1 ./main -m model.gguf -p "你好"</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">14.2 查看模型结构</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code># 输出模型各层的详细参数信息
+./main -m model.gguf --print-model-info
+
+# 查看 GGUF 文件元数据
+python3 -c "
+import gguf
+reader = gguf.GGUFReader('model.gguf')
+print(reader.fields)
+"</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">14.3 性能分析关键位置</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">在 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">main.cpp</code> 中，以下是性能最关键的代码路径：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">代码位置</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">函数</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">含义</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">main()</code></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">decode loop</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">整体推理循环，占总时间的 95%+</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">llama_decode()</code></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">模型前向传播</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">单次 Transformer 计算</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">llama_eval_internal()</code></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">逐层推理</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">内部逐层执行 Attention + FFN</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">ggml_mul_mat()</code></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">矩阵乘法</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">最耗时的计算原语</td></tr></tbody></table>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;"><strong>调试经验</strong>：如果推理慢，优先检查 <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:13px;font-family:Menlo,monospace;">llama_decode()</code> 的单次耗时和 KV Cache 是否命中。</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章习题</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">一、选择题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. llama.cpp 中 decode loop 的核心逻辑是？<br>   A. 一次性生成所有 token<br>   B. 逐个 token 生成，每个 token 依赖前一个 token<br>   C. 并行生成所有 token<br>   D. 随机采样所有 token</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">2. GGUF 文件在加载时主要使用什么机制？<br>   A. 全部读入内存<br>   B. mmap（内存映射文件）<br>   C. 网络流式加载<br>   D. 逐行读取</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">二、填空题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. llama.cpp 中负责采样（决定下一个 token）的组件是<strong>_</strong>_。<br>2. 推理循环中，每生成一个 token 需要执行一次<strong>_</strong>_计算。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">三、动手题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 阅读 llama.cpp 的 main.cpp 文件，找出 decode loop 的核心代码位置。画出 token 生成的执行流程图。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你现在已经从“使用者”进入：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">推理引擎阅读者</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你理解了：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">main.cpp = 控制入口</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">decode loop = 状态机核心</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">KV cache = 性能关键结构</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">sampling = 概率决策器</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">GGUF = 模型内存布局</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">下一章预告</h1>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第10章：LLM系统工程化（Ollama / vLLM / 推理服务架构）</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你将进入：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">多用户并发推理</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">continuous batching</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">GPU调度</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">KV cache 管理系统</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">生产级 LLM 服务架构</li></ul>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code></code></pre>
+</body>
+</html>

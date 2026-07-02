@@ -1,0 +1,336 @@
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第11章 LLM完整系统设计 —— 从模型到可用产品的全链路架构</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解一个“可上线的LLM系统”由哪些组件构成</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">设计 API + 推理 + RAG + 向量数据库的完整链路</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 LLM 应用为什么不仅仅是“调用模型”</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">掌握多模型路由与降级策略</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">建立企业级 LLM 架构的第一性原理视角</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">1. 为什么“会用模型” ≠ “能做系统”</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你目前已经掌握：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">llama.cpp 本地推理</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Ollama API 服务</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">KV Cache / Attention / 量化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">vLLM 并发架构</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Prompt Engineering</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">但现实系统是：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">一个可扩展、可控、可观测、可降级的 AI 服务体系</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">核心差距</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">能力</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">单模型调用</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">生产系统</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">推理</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">✔</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">✔</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">并发</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">❌</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">✔</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">可控性</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">❌</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">✔</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">知识更新</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">❌</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">✔</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">稳定性</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">❌</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">✔</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">2. 第一性原理：LLM系统本质是什么？</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2.1 抽象模型</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">LLM系统本质：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">一个“概率模型 + 外部知识系统 + 调度系统”的组合体</blockquote>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：LLM 系统 = 大脑（模型）+ 书柜（RAG）+ 管家（调度器）。大脑负责思考，书柜负责查资料，管家负责安排工作顺序。</blockquote>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+User Query
+↓
+Router
+↓
+LLM / RAG / Tools
+↓
+Response Composer
+↓
+User
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2.2 三大核心子系统</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">子系统</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">作用</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">推理系统</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">生成 token</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">知识系统</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">提供外部信息</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">调度系统</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">控制请求流</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">3. 典型LLM系统架构</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.1 全链路结构</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code></code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">      ┌──────────────┐<br>      │  API Gateway │<br>      └──────┬───────┘<br>             ↓<br>    ┌─────────────────┐<br>    │ Request Router  │<br>    └──────┬──────────┘<br>   ┌────────┴─────────┐<br>   ↓                  ↓</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+┌────────────┐   ┌────────────┐
+│  LLM Model │   │   RAG      │
+│ (vLLM/Ollama)│  │ Retrieval  │
+└──────┬─────┘   └─────┬──────┘
+↓                ↓
+┌──────────┐   ┌────────────┐
+│ KV Cache │   │ Vector DB  │
+└──────────┘   └────────────┘
+↓                ↓
+└──────┬────────┘
+↓
+Response Composer
+↓
+User
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">4. API Gateway 层（系统入口）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.1 职责</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">鉴权（API Key）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">限流（Rate Limit）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">日志记录</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">请求路由</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.2 第一性原理</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">API Gateway = 系统的“神经入口”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.3 常见设计</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">Nginx</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Kong</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">FastAPI Gateway</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">5. Request Router（核心决策层）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.1 为什么需要 Router？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">不同请求需要不同模型：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">请求类型</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">模型</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">简单问答</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">小模型</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">代码生成</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">中模型</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">推理任务</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">大模型</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">知识问答</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">RAG</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.2 路由逻辑</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+if simple:
+use small model
+elif factual:
+use RAG
+else:
+use large model
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.3 第一性原理</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">Router = 成本与质量的最优控制器</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">6. LLM推理层（Model Serving）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.1 可选后端</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">系统</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">特点</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">llama.cpp</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">本地轻量</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Ollama</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">易用封装</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">vLLM</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">高性能并发</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.2 推理职责</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">KV Cache 管理</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Token generation</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Sampling</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Batch inference</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">7. RAG系统（Retrieval-Augmented Generation）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.1 为什么需要 RAG？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">LLM 问题：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">参数 ≠ 最新知识</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.2 RAG 本质</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+User Query
+↓
+Embedding
+↓
+Vector Search
+↓
+Context Injection
+↓
+LLM
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.3 第一性原理</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">RAG = “外部记忆系统”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">8. 向量数据库（Vector DB）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.1 核心作用</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">存储：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">文档 embedding</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">语义向量</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.2 常见系统</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">FAISS（本地）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Milvus</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Pinecone</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Weaviate</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.3 相似度搜索</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+cosine similarity
+dot product
+L2 distance
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">9. Response Composer（结果融合层）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.1 作用</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">将：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">LLM输出</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">RAG结果</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Tools输出</li></ul>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">融合为最终回答</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.2 示例</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+LLM answer + retrieved docs + tool result
+→ final response
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">10. 多模型系统（Multi-Model Architecture）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.1 为什么需要多个模型？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">因为：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">不同任务成本不同</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.2 架构</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+Small Model → fast tasks
+Medium Model → general tasks
+Large Model → complex reasoning
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.3 成本优化</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">模型</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">成本</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">质量</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">小模型</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">低</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">中</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">大模型</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">高</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">高</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">11. 工程关键问题</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11.1 延迟控制</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">KV cache reuse</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">batching</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">model routing</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11.2 可用性</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">fallback model</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">retry机制</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">11.3 可扩展性</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">stateless API</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">horizontal scaling</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">12. LLM系统 = 计算 + 检索 + 调度</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12.1 第一性原理总结</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+LLM系统 =
+probabilistic model
+
+* external memory (RAG)
+* scheduling system
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">13. 本章实验（强烈建议）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验1：搭建最小RAG系统</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">流程：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+文本 → embedding → FAISS → query → LLM
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验2：简单Router</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">根据关键词选择模型：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">math → large model</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">chat → small model</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验3：Ollama + API Gateway</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">构建：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">FastAPI</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">多模型调用</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">13. 可观测性：LLM 系统的"仪表盘"</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">生产级 LLM 系统必须能回答三个问题：</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. <strong>系统健康吗？</strong> → 延迟、错误率、吞吐量<br>2. <strong>模型表现好吗？</strong> → 响应质量、幻觉率、用户满意度<br>3. <strong>哪里出了问题？</strong> → 请求链路追踪、日志排查</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">13.1 关键监控指标</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>请求层面：
+  - 请求量（RPM / TPM）
+  - P50 / P95 / P99 响应延迟
+  - 错误率（超时/空回复/格式错误）
+  - Token 使用量统计
+
+模型层面：
+  - 生成长度分布
+  - 重复生成率
+  - 拒绝率（安全过滤触发次数）</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">13.2 降级与熔断策略</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">当推理服务不可用时，系统需要优雅降级：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>class LLMRouter:
+    async def chat(self, request):
+        try:
+            # 主模型
+            return await self.primary_model(request)
+        except OverloadedError:
+            # 降级到小模型
+            return await self.fallback_model(request)
+        except TimeoutError:
+            # 缓存命中的话返回缓存
+            cached = await self.cache.get(request.query)
+            if cached: return cached
+            # 否则返回友好提示
+            return "服务暂时繁忙，请稍后再试"</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">13.3 成本评估</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">不同架构的长期运行成本差异巨大：</p>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">方案</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">初始投入</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">月运行成本</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">适合场景</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">Ollama（Mac 本地）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">0</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">电费~30 元</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">个人/小团队</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">vLLM（单 GPU 云）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">0</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~2000 元</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">生产测试</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">API 调用（商业）</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">0</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">按量付费</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">快速原型</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">自建 GPU 集群</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">50w+</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">~5000 元</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">大规模生产</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章习题</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">一、选择题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. LLM 系统中 API Gateway 的主要作用是？<br>   A. 运行模型推理<br>   B. 统一入口、路由、限流、鉴权<br>   C. 存储对话历史<br>   D. 向量检索</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">2. 以下哪个不是 LLM 系统可观测性的关键指标？<br>   A. P99 延迟<br>   B. 错误率<br>   C. 模型参数量<br>   D. Token 使用量</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">二、填空题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. LLM 系统的降级策略指当主模型不可用时，回退到<strong>_</strong>_或<strong>_</strong>_。<br>2. 大规模生产系统中，推荐使用<strong>_</strong>_作为主推理引擎，比 Ollama 的单机方案吞吐量更高。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">三、动手题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 画出一个 LLM 系统架构图（API Gateway → Router → Cache → RAG → Inference），标注每个组件的作用。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你现在已经理解：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">LLM系统不是“模型”，是“系统工程”</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">API Gateway 是入口</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Router 是决策核心</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">RAG 是外部记忆系统</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">Vector DB 是语义存储层</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">vLLM/Ollama 是推理执行层</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">下一章预告</h1>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第12章：RAG系统深入与向量检索工程</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你将学习：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">embedding模型原理</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">chunking策略</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">向量召回优化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">hybrid search（BM25 + vector）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">rerank模型</li></ul>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code></code></pre>

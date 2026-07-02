@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第12章 RAG系统深入与向量检索工程 —— 让大模型“真正具备外部记忆”</title>
+</head>
+<body style="font-family:-apple-system, 'PingFang SC','Microsoft YaHei',sans-serif;max-width:680px;margin:0 auto;padding:20px 16px;background:#fff;">
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第12章 RAG系统深入与向量检索工程 —— 让大模型“真正具备外部记忆”</h1>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章目标</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">完成本章后，你应该能够：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 embedding 的本质计算机制</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">掌握 chunking（文本切分）的工程策略</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">构建一个可运行的本地 RAG 系统（Mac）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解向量检索（ANN）为什么能加速语义搜索</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 Hybrid Search（BM25 + Vector）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">理解 Rerank 模型在RAG中的关键作用</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">1. 为什么需要 RAG？</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1.1 LLM 的根本限制</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">从第一性原理看：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">LLM 的知识 = 训练参数中的统计压缩</blockquote>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">问题：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">❌ 不更新实时知识</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">❌ 容易“幻觉”</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">❌ 无法访问私有数据</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1.2 RAG 的本质</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">RAG =</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">用“外部可检索记忆”补足模型知识</blockquote>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">💡 <strong>一句话理解</strong>：RAG = 开卷考试。模型不再凭记忆答题，而是先翻书（检索相关文档），再根据翻到的内容作答。</blockquote>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+User Query
+↓
+Embedding
+↓
+Vector Search
+↓
+Context Injection
+↓
+LLM
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">1.3 第一性原理定义</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">RAG = “概率模型 + 外部可检索数据库”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">2. Embedding 的本质</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2.1 embedding 是什么？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">embedding =</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">将文本映射到高维向量空间</blockquote>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+text → vector (e ∈ R^d)
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2.2 第一性原理</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">embedding 的目标：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">让“语义相似”的文本在空间中更接近</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2.3 数学表达</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+sim(a, b) = cos(e_a, e_b)
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">2.4 为什么能表示语义？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">因为：</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">Transformer 在训练中学习了“上下文分布结构”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">3. Chunking（文本切分）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.1 为什么必须 chunk？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">LLM context 有限制：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">2K / 4K / 8K / 32K tokens</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.2 chunking 本质</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">把长文本拆成“可检索语义单元”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.3 常见策略</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">✔ 固定长度切分</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+每 500 tokens 一块
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">✔ 语义切分（推荐）</h3>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">按段落</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">按标题</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">按语义边界</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">✔ sliding window</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+overlap chunk
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">3.4 工程经验</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">策略</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">效果</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">固定切分</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">简单但粗糙</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">语义切分</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">最优</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">overlap</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">防止信息丢失</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">4. 向量数据库（Vector DB）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.1 本质</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Vector DB =</p>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">支持“近似最近邻搜索”的高维索引系统</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.2 核心问题</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">暴力搜索：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+O(n)
+</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">太慢</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.3 ANN（Approximate Nearest Neighbor）</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+用近似代替精确搜索
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.4 常见实现</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">FAISS（本地最强）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">HNSW（图结构）</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">IVF（聚类索引）</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">4.5 第一性原理</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">向量检索 = 高维空间的“快速近似排序”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">5. RAG完整流程</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.1 标准流程</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+Document
+↓
+Chunking
+↓
+Embedding
+↓
+Vector DB
+↓
+Query embedding
+↓
+Similarity search
+↓
+Top-K context
+↓
+LLM generation
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">5.2 核心公式</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+argmax similarity(query, doc_i)
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">6. Mac本地RAG实验（可运行）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.1 安装依赖</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>pip install faiss-cpu sentence-transformers numpy</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.2 构建向量库</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">运行这段代码，你会看到 FAISS 创建一个包含 5 个文档的向量索引，然后对输入查询返回最相似的 2 个文档及其相似度分数。</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>from sentence_transformers import SentenceTransformer
+import faiss
+import numpy as np
+
+model = SentenceTransformer('all-MiniLM-L6-v2')
+
+docs = [
+    "llama.cpp 是一个轻量级推理引擎",
+    "KV Cache 用于加速 transformer 推理",
+    "RAG 是检索增强生成方法"
+]
+
+embeddings = model.encode(docs)
+
+index = faiss.IndexFlatL2(384)
+index.add(np.array(embeddings))</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">6.3 查询</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>query = "什么是KV cache"
+
+q_emb = model.encode([query])
+
+D, I = index.search(np.array(q_emb), k=2)
+
+for i in I[0]:
+    print(docs[i])</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">7. Hybrid Search（混合检索）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.1 为什么需要？</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">向量检索问题：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">❌ 对精确关键词不敏感</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.2 BM25（关键词检索）</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>词频 + 文档频率</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.3 Hybrid Search</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+score = α * vector + β * BM25
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">7.4 本质</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">语义 + 关键词的融合检索</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">8. Rerank（重排序模型🔥）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.1 问题</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">Top-K 召回：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">有噪声</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">有误差</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.2 rerank作用</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+query + doc → relevance score
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.3 流程</h2>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+retrieval (fast)
+↓
+rerank (accurate)
+↓
+top-N context
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">8.4 本质</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">rerank = “精排模型”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">9. RAG失败的根本原因</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.1 chunk错误</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">信息被切断</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.2 embedding质量差</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">语义空间不稳定</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.3 retrieval noise</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">召回不准</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">9.4 context污染</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">无关内容进入 prompt</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">10. RAG系统工程优化</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.1 优化方向</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">chunk优化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">embedding升级</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">ANN索引优化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">rerank增强</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">prompt压缩</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">10.2 最佳实践</h2>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">层</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">优化</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">chunk</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">语义切分</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">embedding</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">专用模型</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">retrieval</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">hybrid</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">rerank</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">cross-encoder</td></tr></tbody></table>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">11. RAG系统本质总结</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">第一性原理</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">RAG =</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>
+LLM（概率生成器）
++
+Vector DB（语义记忆）
++
+Retriever（检索函数）
+</code></pre>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">核心认知</h2>
+<blockquote style="margin:12px 0;padding:10px 14px;background:#f8f8f8;border-left:4px solid #07c160;color:#555;font-size:14px;line-height:1.6;">RAG = 给LLM加“外部可查询记忆系统”</blockquote>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">12. 本章实验（必须做）</h1>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验1：FAISS本地检索</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">建立 100 条文档</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">做 embedding</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">查询语义相似结果</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验2：chunk策略对比</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">固定长度</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">语义切分</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">overlap</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">实验3：hybrid search模拟</h2>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">keyword + embedding</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">12. RAG 系统评测方法</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">没有评测，就无法优化。RAG 的核心评测维度如下：</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.1 检索质量</h3>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">指标</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">含义</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">计算方法</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Context Precision</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">检索到的文档有多少是相关的</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">相关文档数 / 总检索文档数</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Context Recall</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">所有相关文档中有多少被检索到</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">检索到的相关文档数 / 总相关文档数</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>MRR</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">第一个相关结果的排名倒数均值</td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">1 / rank_first_relevant 的平均值</td></tr></tbody></table>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.2 生成质量</h3>
+<table style="border-collapse:collapse;margin:12px 0;width:100%;font-size:13px;"><thead><tr><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">指标</th><th style="background:#f0f0f0;padding:8px 10px;border:1px solid #ddd;font-size:13px;font-weight:bold;text-align:left;">含义</th></tr></thead><tbody><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Faithfulness（忠实度）</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">模型回答是否基于检索到的文档，而非幻觉</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Answer Relevance</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">回答是否回答了用户的问题</td></tr><tr><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;"><strong>Answer Correctness</strong></td><td style="padding:6px 10px;border:1px solid #ddd;font-size:13px;">回答在事实上是否正确</td></tr></tbody></table>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">12.3 构建简易评测集</h3>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>eval_data = [
+    {
+        "question": "什么是 KV Cache？",
+        "relevant_docs": ["doc_3.md", "doc_7.md"],
+        "expected_answer": "KV Cache 是 Transformer 推理中...",
+    },
+    # ...
+]
+
+def evaluate_retrieval(rag_system, eval_data):
+    scores = []
+    for item in eval_data:
+        retrieved = rag_system.retrieve(item["question"])
+        hits = sum(1 for d in retrieved if d in item["relevant_docs"])
+        scores.append(hits / len(retrieved))
+    return sum(scores) / len(scores)</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">13. 高级分块策略</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">分块方式直接影响检索质量：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>固定长度切分（500 tokens）：
+  [文档1]  [文档2]  [文档3]
+  ↑ 实现简单，但可能切断语义连贯的段落
+
+重叠切分（chunk 200, overlap 50）：
+  [---chunk1---]
+       [---chunk2---]
+  ↑ 减少信息丢失，但增加存储
+
+语义切分：
+  [段落1]  [段落2]  [段落3]
+  ↑ 按自然段落/语义边界切分，质量最高
+
+基于 LLM 的 Agentic Chunking：
+  LLM 自动识别文档结构、主题边界
+  ↑ 质量最好，但有额外计算成本</code></pre>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">14. 多模态 RAG 展望</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">RAG 不只是文本检索，现代系统支持多种数据类型：</p>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code>文本 → Embedding 模型 → 向量
+图像 → CLIP / SigLIP → 向量
+音频 → Whisper → 文本 → Embedding → 向量
+代码 → Code Embedding → 向量</code></pre>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">不同类型的向量可以存入同一个向量数据库，实现<strong>跨模态检索</strong>（如"找一张日落图片，并配上一段描述文字"）。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章习题</h2>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">一、选择题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. RAG 系统中，Embedding 模型的作用是？<br>   A. 生成最终回答<br>   B. 将文本转换为向量表示<br>   C. 存储文档<br>   D. 重排序结果</p>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">2. Hybrid Search（BM25 + Vector）的优势是？<br>   A. 更快<br>   B. 同时利用关键词匹配和语义相似度<br>   C. 使用更少内存<br>   D. 不需要 Embedding 模型</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">二、填空题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. ANN（近似最近邻）相比精确搜索的优势是<strong>_</strong>_。<br>2. RAG 评估中，Faithfulness 衡量的是<strong>_</strong>_。</p>
+<h3 style="font-size:15px;font-weight:bold;margin:16px 0 8px;color:#555;">三、动手题</h3>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">1. 构建一个最小 RAG 系统：用 Sentence-Transformers 生成 Embedding，FAISS 做检索，用本地模型生成回答。测试 3 个不同的问题。<br>2. 对比 fixed-size chunking（500 tokens）和 overlap chunking（500 tokens，overlap 50）的检索质量差异。</p>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h2 style="font-size:17px;font-weight:bold;margin:20px 0 10px;color:#333;">本章总结</h2>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你已经掌握：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">embedding = 语义向量化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">chunking = 信息结构化</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">vector DB = 语义索引系统</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">ANN = 近似最近邻加速</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">rerank = 精排过滤器</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">RAG = 外部记忆增强系统</li></ul>
+<hr style="border:none;border-top:1px solid #ddd;margin:20px 0;">
+<p style="margin:8px 0;">​</p>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">下一章预告</h1>
+<h1 style="font-size:20px;font-weight:bold;margin:24px 0 12px;text-align:left;color:#333;">第13章：Agent系统与工具调用（Tool Use & Function Calling）</h1>
+<p style="margin:8px 0;font-size:15px;line-height:1.75;color:#333;">你将学习：</p>
+<ul style="padding-left:20px;margin:8px 0;"><li style="margin:4px 0;font-size:14px;line-height:1.7;">LLM如何调用工具</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">function calling机制</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">ReAct框架</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">agent循环结构</li>
+<li style="margin:4px 0;font-size:14px;line-height:1.7;">多工具协同系统</li></ul>
+<pre style="background:#f5f5f5;border-radius:4px;padding:12px 16px;overflow-x:auto;font-size:13px;font-family:Menlo,monospace;line-height:1.5;margin:12px 0;white-space:pre-wrap;word-break:break-all;"><code></code></pre>
+</body>
+</html>
