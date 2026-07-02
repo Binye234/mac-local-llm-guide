@@ -530,4 +530,12 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 - 实现流式输出
 - 做你的第一个 AI 应用
 
+---
+
+📖 **本文来自《Mac 本地大模型实战指南》**  
+从部署到微调，再到 AI Agent 与安全研究  
+
+⭐ **GitHub**: [https://github.com/Binye234/mac-local-llm-guide](https://github.com/Binye234/mac-local-llm-guide)  
+
+> 如果对你有帮助，欢迎 Star ⭐ 和分享
 
